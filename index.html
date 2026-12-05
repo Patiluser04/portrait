@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HD ASCII Portrait</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #050507; height: 100vh; display: flex; justify-content: center; align-items: center; overflow: hidden; font-family: sans-serif; }
+    canvas { max-width: 100vw; max-height: 100vh; touch-action: none; }
+    .bar { position: fixed; bottom: 18px; display: flex; gap: 10px; background: rgba(20,20,28,.9); padding: 8px 14px; border-radius: 40px; border: 1px solid #333; z-index: 10; }
+    .bar.hide { opacity: 0; pointer-events: none; }
+    button, label, a.dl { background: #222; color: #fff; border: 1px solid #444; padding: 8px 14px; border-radius: 25px; font-size: 13px; cursor: pointer; text-decoration: none; }
+    label { background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); border: none; font-weight: bold; }
+    a.dl { background: #16a34a; border: none; font-weight: bold; }
+    input { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="bar" id="bar">
+    <label>📸 Photo<input type="file" id="up" accept="image/*"></label>
+    <button id="rec">🎬 Record (8s)</button>
+    <a id="dlLink" class="dl" style="display:none">⬇️ Save File</a>
+  </div>
+
+  <script>
+    const c = document.getElementById('c'), ctx = c.getContext('2d'), bar = document.getElementById('bar'), dlLink = document.getElementById('dlLink');
+    const W = 1080, H = 1920, CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$", GAP = 4;
+    c.width = W; c.height = H;
+    let pts = [], img = null, t0 = 0, rip = [], blink = 0, bStart = 0;
+
+    function playMelody(dest) {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const notes = [261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63];
+      let step = 0;
+      const timer = setInterval(() => {
+        const osc = ac.createOscillator(), gain = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = notes[step % notes.length];
+        gain.gain.setValueAtTime(0.08, ac.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.9);
+        osc.connect(gain); gain.connect(ac.destination);
+        if (dest) gain.connect(dest);
+        osc.start(); osc.stop(ac.currentTime + 0.9);
+        step++;
+      }, 500);
+      return () => { clearInterval(timer); ac.close(); };
+    }
+
+    function build(image) {
+      pts = [];
+      const off = document.createElement('canvas'), octx = off.getContext('2d');
+      off.width = W; off.height = H;
+      const s = Math.min(W / image.width, H / image.height);
+      octx.drawImage(image, (W - image.width * s) / 2, (H - image.height * s) / 2, image.width * s, image.height * s);
+      const d = octx.getImageData(0, 0, W, H).data;
+
+      for (let y = 0; y < H; y += GAP) {
+        for (let x = 0; x < W; x += GAP) {
+          const i = (y * W + x) * 4;
+          let r = Math.min(255, Math.pow(d[i] / 255, 0.82) * 265);
+          let g = Math.min(255, Math.pow(d[i+1] / 255, 0.82) * 265);
+          let b = Math.min(255, Math.pow(d[i+2] / 255, 0.82) * 265);
+          const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+          if (lum < 0.05) continue;
+
+          const a = Math.random() * Math.PI * 2, dist = Math.random() * 1100;
+          pts.push({
+            x: W/2 + Math.cos(a)*dist, y: H/2 + Math.sin(a)*dist,
+            bx: x, by: y, vx: 0, vy: 0,
+            ch: CHARS[Math.min(CHARS.length - 1, Math.floor(lum * (CHARS.length - 1)))],
+            col: `rgb(${r|0},${g|0},${b|0})`,
+            delay: Math.hypot(x - W/2, y - H*0.45) * 0.32
+          });
+        }
+      }
+      t0 = performance.now();
+    }
+
+    document.getElementById('up').onchange = (e) => {
+      dlLink.style.display = 'none';
+      const r = new FileReader();
+      r.onload = (ev) => { img = new Image(); img.onload = () => build(img); img.src = ev.target.result; };
+      r.readAsDataURL(e.target.files[0]);
+    };
+
+    c.onclick = (e) => {
+      const rect = c.getBoundingClientRect();
+      rip.push({ x: ((e.clientX - rect.left) / rect.width) * W, y: ((e.clientY - rect.top) / rect.height) * H, r: 0 });
+    };
+
+    document.getElementById('rec').onclick = () => {
+      if (!img) return alert("Pehle Photo select karein!");
+      bar.classList.add('hide');
+      dlLink.style.display = 'none';
+      build(img);
+
+      const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
+      const stopMusic = playMelody(dest);
+      const stream = new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+      
+      // Use MP4 if supported by browser so it shows directly in phone gallery
+      const mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+      const ext = mime === 'video/mp4' ? 'mp4' : 'webm';
+      const rec = new MediaRecorder(stream, { mimeType: mime }), chunks = [];
+
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = () => {
+        stopMusic();
+        const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
+        dlLink.href = url;
+        dlLink.download = `ascii-portrait.${ext}`;
+        dlLink.style.display = 'inline-block';
+        bar.classList.remove('hide');
+        dlLink.click();
+      };
+
+      rec.start();
+      setTimeout(() => bStart = performance.now(), 3000);
+      setTimeout(() => rip.push({ x: W/2, y: H*0.45, r: 0 }), 4500);
+      setTimeout(() => bStart = performance.now(), 6000);
+      setTimeout(() => rec.stop(), 8000);
+    };
+
+    function loop(now) {
+      ctx.fillStyle = '#050507';
+      ctx.fillRect(0, 0, W, H);
+      ctx.font = `bold ${GAP + 1}px monospace`;
+      ctx.textAlign = 'center';
+
+      rip.forEach((p, idx) => { p.r += 11; if (p.r > 480) rip.splice(idx, 1); });
+      blink = (now - bStart < 240) ? Math.sin(((now - bStart) / 240) * Math.PI) : 0;
+
+      for (const p of pts) {
+        if (now - t0 < p.delay) continue;
+        p.vx += (p.bx - p.x) * 0.1;
+        p.vy += (p.by - p.y) * 0.1;
+
+        for (const r of rip) {
+          const dx = p.x - r.x, dy = p.y - r.y, dist = Math.hypot(dx, dy);
+          if (Math.abs(dist - r.r) < 38 && dist > 1) { p.vx += (dx/dist)*5; p.vy += (dy/dist)*5; }
+        }
+        p.vx *= 0.8; p.vy *= 0.8; p.x += p.vx; p.y += p.vy;
+
+        const inEye = blink > 0.1 && [0.395, 0.605].some(ex =>
+          Math.hypot((p.bx - W*ex)/(W*0.055), (p.by - H*0.342)/(H*0.022*blink)) <= 1
+        );
+        ctx.fillStyle = inEye ? '#eab396' : p.col;
+        ctx.fillText(inEye ? '=' : p.ch, p.x, p.y);
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
