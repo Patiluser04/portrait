@@ -3,51 +3,164 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HD ASCII Portrait</title>
+  <title>ASCII Portrait Studio</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #050507; height: 100vh; display: flex; justify-content: center; align-items: center; overflow: hidden; font-family: sans-serif; }
     canvas { max-width: 100vw; max-height: 100vh; touch-action: none; }
-    .bar { position: fixed; bottom: 18px; display: flex; gap: 10px; background: rgba(20,20,28,.9); padding: 8px 14px; border-radius: 40px; border: 1px solid #333; z-index: 10; }
-    .bar.hide { opacity: 0; pointer-events: none; }
-    button, label, a.dl { background: #222; color: #fff; border: 1px solid #444; padding: 8px 14px; border-radius: 25px; font-size: 13px; cursor: pointer; text-decoration: none; }
-    label { background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); border: none; font-weight: bold; }
-    a.dl { background: #16a34a; border: none; font-weight: bold; }
+    .bar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: 94%; max-width: 440px; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; background: rgba(18,18,26,.94); padding: 10px 12px; border-radius: 24px; border: 1px solid #333; z-index: 10; }
+    .tabs { width: 100%; display: flex; gap: 6px; }
+    .tab { flex: 1; padding: 8px; border-radius: 14px; border: 1px solid #444; background: #14141d; color: #aaa; font-size: 13px; font-weight: bold; cursor: pointer; }
+    .tab.active.girls { background: linear-gradient(45deg, #ec4899, #8b5cf6); color: #fff; border: none; }
+    .tab.active.boys { background: linear-gradient(45deg, #ef4444, #f59e0b); color: #fff; border: none; }
+    select { width: 100%; background: #14141d; color: #fff; border: 1px solid #444; padding: 9px 12px; border-radius: 14px; font-size: 13px; outline: none; }
+    button, label, a.dl { background: #222; color: #fff; border: 1px solid #444; padding: 9px 13px; border-radius: 20px; font-size: 12px; cursor: pointer; text-decoration: none; font-weight: bold; }
+    label.p { background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); border: none; }
+    label.s { background: #2563eb; border: none; }
+    button.prev { background: #7c3aed; border: none; }
+    button.make, a.dl { background: #16a34a; border: none; }
+    button:disabled { opacity: 0.7; cursor: wait; }
     input { display: none; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
   <div class="bar" id="bar">
-    <label>📸 Photo<input type="file" id="up" accept="image/*"></label>
-    <button id="rec">🎬 Record (8s)</button>
-    <a id="dlLink" class="dl" style="display:none">⬇️ Save File</a>
+    <div class="tabs">
+      <button class="tab active girls" id="tabGirls">💖 Girls (Latest Romantic)</button>
+      <button class="tab boys" id="tabBoys">🔥 Boys (Latest Mass)</button>
+    </div>
+    <select id="songSelect"></select>
+    <label class="p">📸 Photo<input type="file" id="up" accept="image/*"></label>
+    <button class="prev" id="prevBtn">▶️ Listen</button>
+    <label class="s">📁 Own MP3<input type="file" id="songUp" accept="audio/*"></label>
+    <button class="make" id="dlBtn">⬇️ Download Video (15s)</button>
+    <a id="dlLink" class="dl" style="display:none">✅ Tap to Save</a>
   </div>
+  <audio id="bgAudio" crossorigin="anonymous"></audio>
 
   <script>
-    const c = document.getElementById('c'), ctx = c.getContext('2d'), bar = document.getElementById('bar'), dlLink = document.getElementById('dlLink');
-    // Optimized 720x1280 HD + GAP 6 so mobile runs at smooth 60fps with crisp facial details
+    const c = document.getElementById('c'), ctx = c.getContext('2d'), dlBtn = document.getElementById('dlBtn'), dlLink = document.getElementById('dlLink'), bgAudio = document.getElementById('bgAudio'), songSelect = document.getElementById('songSelect'), prevBtn = document.getElementById('prevBtn');
+    const tabGirls = document.getElementById('tabGirls'), tabBoys = document.getElementById('tabBoys');
     const W = 720, H = 1280, CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$", GAP = 6;
     c.width = W; c.height = H;
-    let pts = [], img = null, t0 = 0, rip = [], blink = 0, bStart = 0;
+    let pts = [], img = null, hasCustomSong = false, t0 = 0, rip = [], blink = 0, bStart = 0, activeStop = null, isCreating = false, currentMode = 'girls';
 
-    function playMelody(dest) {
+    const GIRLS_SONGS = [
+      { name: "🎵 1. Sahiba (Jasleen Royal & Stebin Ben)", tempo: 380, notes: [329.63, 392.00, 440.00, 493.88, 440.00, 392.00, 369.99, 329.63] },
+      { name: "🎵 2. Jo Tum Mere Ho (Anuv Jain)", tempo: 430, notes: [329.63, 369.99, 415.30, 493.88, 440.00, 415.30, 369.99, 329.63] },
+      { name: "🎵 3. Ishq (Faheem Abdullah)", tempo: 420, notes: [293.66, 349.23, 440.00, 392.00, 349.23, 329.63, 293.66, 261.63] },
+      { name: "🎵 4. Khoobsurat (Stree 2 - Vishal Mishra)", tempo: 370, notes: [261.63, 329.63, 392.00, 523.25, 493.88, 440.00, 392.00, 329.63] },
+      { name: "🎵 5. Sajni (Laapataa Ladies - Arijit Singh)", tempo: 390, notes: [329.63, 392.00, 440.00, 493.88, 440.00, 392.00, 369.99, 329.63] },
+      { name: "🎵 6. Dekhha Tenu (Mr. & Mrs. Mahi)", tempo: 400, notes: [293.66, 369.99, 440.00, 493.88, 440.00, 369.99, 329.63, 293.66] },
+      { name: "🎵 7. Soulmate (Badshah & Arijit Singh)", tempo: 360, notes: [261.63, 311.13, 392.00, 466.16, 415.30, 392.00, 349.23, 311.13] },
+      { name: "🎵 8. Tainu Khabar Nahi (Munjya)", tempo: 390, notes: [277.18, 329.63, 415.30, 493.88, 440.00, 415.30, 369.99, 329.63] },
+      { name: "🎵 9. Soni Soni (Ishq Vishk Rebound)", tempo: 350, notes: [329.63, 392.00, 493.88, 523.25, 493.88, 440.00, 392.00, 329.63] },
+      { name: "🎵 10. Tum Se (Teri Baaton Mein Aisa Uljha Jiya)", tempo: 410, notes: [293.66, 329.63, 369.99, 440.00, 493.88, 440.00, 369.99, 329.63] },
+      { name: "🎵 11. Mere Mehboob Mere Sanam (Bad Newz)", tempo: 380, notes: [349.23, 392.00, 440.00, 523.25, 466.16, 440.00, 392.00, 349.23] },
+      { name: "🎵 12. Husn (Anuv Jain)", tempo: 420, notes: [293.66, 369.99, 440.00, 369.99, 329.63, 293.66, 246.94, 293.66] },
+      { name: "🎵 13. Akhiyaan Gulaab (Mitraz)", tempo: 370, notes: [311.13, 392.00, 466.16, 523.25, 466.16, 392.00, 349.23, 311.13] },
+      { name: "🎵 14. Satranga (Arijit Singh)", tempo: 385, notes: [261.63, 329.63, 392.00, 523.25, 493.88, 440.00, 392.00, 329.63] },
+      { name: "🎵 15. Pehle Bhi Main (Vishal Mishra)", tempo: 410, notes: [246.94, 293.66, 369.99, 440.00, 493.88, 440.00, 369.99, 329.63] }
+    ];
+
+    const BOYS_SONGS = [
+      { name: "🔥 1. Aaya Sher (The Paradise - Nani & Anirudh)", tempo: 250, notes: [110.00, 123.47, 130.81, 164.81, 146.83, 130.81, 123.47, 110.00] },
+      { name: "🔥 2. Veezha Veera (O.M: Operation Mole - Dhanush)", tempo: 260, notes: [130.81, 155.56, 174.61, 196.00, 174.61, 155.56, 130.81, 116.54] },
+      { name: "🔥 3. Payal (Yo Yo Honey Singh & Paradox)", tempo: 270, notes: [146.83, 174.61, 196.00, 220.00, 196.00, 174.61, 146.83, 130.81] },
+      { name: "🔥 4. One Name (Jailer 2 - Rajinikanth & Anirudh)", tempo: 255, notes: [110.00, 110.00, 130.81, 146.83, 164.81, 146.83, 130.81, 98.00] },
+      { name: "🔥 5. Thalapathy Thandavam (Jana Nayagan - Vijay)", tempo: 250, notes: [98.00, 116.54, 130.81, 146.83, 130.81, 116.54, 98.00, 87.31] },
+      { name: "🔥 6. Ravana Tandavam (Yash - AR Rahman & Anirudh)", tempo: 245, notes: [138.59, 164.81, 185.00, 207.65, 185.00, 164.81, 138.59, 123.47] },
+      { name: "🔥 7. Kobali (Ranabaali - Vijay Deverakonda)", tempo: 260, notes: [146.83, 146.83, 196.00, 220.00, 196.00, 174.61, 146.83, 130.81] },
+      { name: "🔥 8. Kissik (Pushpa 2 - Allu Arjun & DSP)", tempo: 255, notes: [164.81, 196.00, 220.00, 196.00, 164.81, 146.83, 164.81, 246.94] },
+      { name: "🔥 9. Fear Song (Devara - Jr NTR & Anirudh)", tempo: 250, notes: [110.00, 110.00, 130.81, 146.83, 130.81, 110.00, 98.00, 110.00] },
+      { name: "🔥 10. Red Sea (Devara - Anirudh Elevation)", tempo: 245, notes: [98.00, 116.54, 130.81, 146.83, 130.81, 116.54, 98.00, 87.31] },
+      { name: "🔥 11. Wavy (Karan Aujla)", tempo: 285, notes: [196.00, 233.08, 261.63, 293.66, 261.63, 233.08, 196.00, 174.61] },
+      { name: "🔥 12. Russian Bandana (Dhanda Nyoliwala)", tempo: 275, notes: [138.59, 164.81, 185.00, 207.65, 185.00, 164.81, 138.59, 123.47] },
+      { name: "🔥 13. Winning Speech (Karan Aujla)", tempo: 295, notes: [130.81, 155.56, 174.61, 196.00, 174.61, 155.56, 130.81, 116.54] },
+      { name: "🔥 14. Big Dawgs (Hanumankind)", tempo: 265, notes: [110.00, 110.00, 130.81, 146.83, 130.81, 110.00, 98.00, 110.00] },
+      { name: "🔥 15. Bhairava Anthem (Kalki 2898 AD - Prabhas)", tempo: 265, notes: [164.81, 196.00, 220.00, 246.94, 220.00, 196.00, 164.81, 146.83] }
+    ];
+
+    function populateSongs(mode) {
+      currentMode = mode;
+      const list = mode === 'girls' ? GIRLS_SONGS : BOYS_SONGS;
+      songSelect.innerHTML = list.map((s, idx) => `<option value="${idx}">${s.name}</option>`).join('');
+      hasCustomSong = false;
+      dlLink.style.display = 'none';
+      stopCurrentAudio();
+    }
+
+    tabGirls.onclick = () => {
+      tabGirls.classList.add('active');
+      tabBoys.classList.remove('active');
+      populateSongs('girls');
+    };
+
+    tabBoys.onclick = () => {
+      tabBoys.classList.add('active');
+      tabGirls.classList.remove('active');
+      populateSongs('boys');
+    };
+
+    populateSongs('girls');
+
+    function playSelectedSong(index, dest) {
+      const list = currentMode === 'girls' ? GIRLS_SONGS : BOYS_SONGS;
+      const song = list[index] || list[0];
+      const isBoys = currentMode === 'boys';
       const ac = new (window.AudioContext || window.webkitAudioContext)();
-      const notes = [261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63];
       let step = 0;
-      const timer = setInterval(() => {
-        const osc = ac.createOscillator(), gain = ac.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = notes[step % notes.length];
-        gain.gain.setValueAtTime(0.08, ac.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.9);
-        osc.connect(gain); gain.connect(ac.destination);
+
+      const playStep = () => {
+        const freq = song.notes[step % song.notes.length];
+        const osc1 = ac.createOscillator(), osc2 = ac.createOscillator(), gain = ac.createGain();
+        osc1.type = isBoys ? 'sawtooth' : 'sine';
+        osc2.type = isBoys ? 'square' : 'triangle';
+        osc1.frequency.value = freq;
+        osc2.frequency.value = freq * 0.5;
+
+        const peak = isBoys ? 0.13 : 0.11;
+        gain.gain.setValueAtTime(0.001, ac.currentTime);
+        gain.gain.linearRampToValueAtTime(peak, ac.currentTime + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + (song.tempo / 1000) * 1.7);
+
+        osc1.connect(gain); osc2.connect(gain);
+        gain.connect(ac.destination);
         if (dest) gain.connect(dest);
-        osc.start(); osc.stop(ac.currentTime + 0.9);
+
+        osc1.start(); osc2.start();
+        osc1.stop(ac.currentTime + 0.9); osc2.stop(ac.currentTime + 0.9);
         step++;
-      }, 500);
+      };
+
+      playStep();
+      const timer = setInterval(playStep, song.tempo);
       return () => { clearInterval(timer); ac.close(); };
     }
+
+    function stopCurrentAudio() {
+      if (activeStop) { activeStop(); activeStop = null; }
+      prevBtn.textContent = "▶️ Listen";
+    }
+
+    songSelect.onchange = () => {
+      hasCustomSong = false;
+      dlLink.style.display = 'none';
+      stopCurrentAudio();
+    };
+
+    prevBtn.onclick = () => {
+      if (activeStop) return stopCurrentAudio();
+      prevBtn.textContent = "⏹️ Stop";
+      if (hasCustomSong) {
+        bgAudio.currentTime = 0;
+        bgAudio.play();
+        activeStop = () => bgAudio.pause();
+      } else {
+        activeStop = playSelectedSong(parseInt(songSelect.value), null);
+      }
+    };
 
     function build(image) {
       pts = [];
@@ -66,13 +179,13 @@
           const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
           if (lum < 0.05) continue;
 
-          const a = Math.random() * Math.PI * 2, dist = 120 + Math.random() * 350;
+          const a = Math.random() * Math.PI * 2, dist = 80 + Math.random() * 220;
           pts.push({
             x: x + Math.cos(a) * dist, y: y + Math.sin(a) * dist,
             bx: x, by: y, vx: 0, vy: 0,
             ch: CHARS[Math.min(CHARS.length - 1, Math.floor(lum * (CHARS.length - 1)))],
             col: `rgb(${r|0},${g|0},${b|0})`,
-            delay: Math.hypot(x - W/2, y - H*0.42) * 0.6
+            delay: Math.hypot(x - W/2, y - H*0.42) * 0.25
           });
         }
       }
@@ -86,19 +199,51 @@
       r.readAsDataURL(e.target.files[0]);
     };
 
+    document.getElementById('songUp').onchange = (e) => {
+      if (e.target.files[0]) {
+        stopCurrentAudio();
+        dlLink.style.display = 'none';
+        bgAudio.src = URL.createObjectURL(e.target.files[0]);
+        hasCustomSong = true;
+        alert("Aapka MP3 song select ho gaya! Ab Download Video par tap karein.");
+      }
+    };
+
     c.onclick = (e) => {
       const rect = c.getBoundingClientRect();
       rip.push({ x: ((e.clientX - rect.left) / rect.width) * W, y: ((e.clientY - rect.top) / rect.height) * H, r: 0 });
     };
 
-    document.getElementById('rec').onclick = () => {
-      if (!img) return alert("Pehle Photo select karein!");
-      bar.classList.add('hide');
+    dlBtn.onclick = () => {
+      if (!img) return alert("Pehle 📸 Photo select karein!");
+      if (isCreating) return;
+      isCreating = true;
+      stopCurrentAudio();
       dlLink.style.display = 'none';
+      dlBtn.disabled = true;
       build(img);
 
+      let sec = 15;
+      dlBtn.textContent = `⏳ Preparing (${sec}s)...`;
+      const countdown = setInterval(() => {
+        sec--;
+        if (sec > 0) dlBtn.textContent = `⏳ Preparing (${sec}s)...`;
+      }, 1000);
+
       const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
-      const stopMusic = playMelody(dest);
+      let stopMusic = () => {};
+
+      if (hasCustomSong) {
+        bgAudio.currentTime = 0;
+        const src = ac.createMediaElementSource(bgAudio);
+        src.connect(ac.destination);
+        src.connect(dest);
+        bgAudio.play();
+        stopMusic = () => { bgAudio.pause(); ac.close(); };
+      } else {
+        stopMusic = playSelectedSong(parseInt(songSelect.value), dest);
+      }
+
       const stream = new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
       const mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
       const ext = mime === 'video/mp4' ? 'mp4' : 'webm';
@@ -106,20 +251,26 @@
 
       rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       rec.onstop = () => {
+        clearInterval(countdown);
         stopMusic();
+        isCreating = false;
+        dlBtn.disabled = false;
+        dlBtn.textContent = "⬇️ Download Video (15s)";
+
         const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
         dlLink.href = url;
-        dlLink.download = `ascii-portrait.${ext}`;
+        dlLink.download = `ascii-${currentMode}-15s.${ext}`;
         dlLink.style.display = 'inline-block';
-        bar.classList.remove('hide');
         dlLink.click();
       };
 
       rec.start();
-      setTimeout(() => bStart = performance.now(), 2600);
-      setTimeout(() => rip.push({ x: W/2, y: H*0.45, r: 0 }), 4200);
-      setTimeout(() => bStart = performance.now(), 5800);
-      setTimeout(() => rec.stop(), 8000);
+      setTimeout(() => bStart = performance.now(), 2500);
+      setTimeout(() => rip.push({ x: W/2, y: H*0.45, r: 0 }), 4800);
+      setTimeout(() => bStart = performance.now(), 7200);
+      setTimeout(() => rip.push({ x: W*0.42, y: H*0.38, r: 0 }), 9800);
+      setTimeout(() => bStart = performance.now(), 12200);
+      setTimeout(() => rec.stop(), 15000);
     };
 
     function loop(now) {
@@ -128,20 +279,19 @@
       ctx.font = `bold ${GAP + 1}px monospace`;
       ctx.textAlign = 'center';
 
-      rip.forEach((p, idx) => { p.r += 14; if (p.r > 380) rip.splice(idx, 1); });
-      blink = (now - bStart < 220) ? Math.sin(((now - bStart) / 220) * Math.PI) : 0;
+      rip.forEach((p, idx) => { p.r += 16; if (p.r > 400) rip.splice(idx, 1); });
+      blink = (now - bStart < 200) ? Math.sin(((now - bStart) / 200) * Math.PI) : 0;
 
       for (const p of pts) {
         if (now - t0 < p.delay) continue;
-        // Fast spring snap so face forms crisply within 1.5 seconds
-        p.vx += (p.bx - p.x) * 0.25;
-        p.vy += (p.by - p.y) * 0.25;
+        p.vx += (p.bx - p.x) * 0.45;
+        p.vy += (p.by - p.y) * 0.45;
 
         for (const r of rip) {
           const dx = p.x - r.x, dy = p.y - r.y, dist = Math.hypot(dx, dy);
-          if (Math.abs(dist - r.r) < 30 && dist > 1) { p.vx += (dx/dist)*6; p.vy += (dy/dist)*6; }
+          if (Math.abs(dist - r.r) < 28 && dist > 1) { p.vx += (dx/dist)*6; p.vy += (dy/dist)*6; }
         }
-        p.vx *= 0.68; p.vy *= 0.68; p.x += p.vx; p.y += p.vy;
+        p.vx *= 0.52; p.vy *= 0.52; p.x += p.vx; p.y += p.vy;
 
         const inEye = blink > 0.1 && [0.395, 0.605].some(ex =>
           Math.hypot((p.bx - W*ex)/(W*0.055), (p.by - H*0.342)/(H*0.022*blink)) <= 1
