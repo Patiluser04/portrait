@@ -6,85 +6,107 @@
   <title>HD ASCII Portrait Studio</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: #050507; height: 100vh; display: flex; justify-content: center; align-items: center; overflow: hidden; font-family: sans-serif; }
-    canvas { max-width: 100vw; max-height: 100vh; touch-action: none; }
-    .bar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: 94%; max-width: 440px; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; background: rgba(18,18,26,.94); padding: 10px 12px; border-radius: 24px; border: 1px solid #333; z-index: 10; transition: opacity 0.2s; }
+    body { background: #040406; height: 100vh; display: flex; justify-content: center; align-items: center; overflow: hidden; font-family: sans-serif; }
+    canvas { max-width: 100vw; max-height: 100vh; touch-action: none; cursor: pointer; }
+    .bar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: 94%; max-width: 440px; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; background: rgba(18,18,26,.95); padding: 10px 12px; border-radius: 24px; border: 1px solid #333; z-index: 10; transition: opacity 0.2s; }
     .bar.hide { opacity: 0; pointer-events: none; }
     .tabs { width: 100%; display: flex; gap: 6px; }
     .tab { flex: 1; padding: 8px; border-radius: 14px; border: 1px solid #444; background: #14141d; color: #aaa; font-size: 13px; font-weight: bold; cursor: pointer; }
     .tab.active.girls { background: linear-gradient(45deg, #ec4899, #8b5cf6); color: #fff; border: none; }
     .tab.active.boys { background: linear-gradient(45deg, #ef4444, #f59e0b); color: #fff; border: none; }
     select { width: 100%; background: #14141d; color: #fff; border: 1px solid #444; padding: 9px 12px; border-radius: 14px; font-size: 13px; outline: none; }
+    .adjust-box { width: 100%; background: #12121a; border: 1px solid #333; border-radius: 14px; padding: 8px 12px; display: none; flex-direction: column; gap: 6px; color: #eee; font-size: 12px; }
+    .adjust-box.show { display: flex; }
+    .adjust-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .adjust-row input[type="range"] { display: block; flex: 1; accent-color: #ec4899; cursor: pointer; }
     button, label, a.dl { background: #222; color: #fff; border: 1px solid #444; padding: 9px 13px; border-radius: 20px; font-size: 12px; cursor: pointer; text-decoration: none; font-weight: bold; }
     label.p { background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); border: none; }
     label.s { background: #2563eb; border: none; }
     button.prev { background: #7c3aed; border: none; }
     button.make, a.dl { background: #16a34a; border: none; }
-    input { display: none; }
+    input[type="file"] { display: none; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
   <div class="bar" id="bar">
     <div class="tabs">
-      <button class="tab active girls" id="tabGirls">💖 Girls (Latest Romantic)</button>
-      <button class="tab boys" id="tabBoys">🔥 Boys (Latest Mass)</button>
+      <button class="tab active girls" id="tabGirls">💖 Girls (Romantic)</button>
+      <button class="tab boys" id="tabBoys">🔥 Boys (Mass Beats)</button>
     </div>
     <select id="songSelect"></select>
+
+    <!-- Song Start Time & Volume Adjuster -->
+    <div class="adjust-box" id="adjustBox">
+      <div class="adjust-row">
+        <span>✂️ Start: <strong id="startLabel">0:00</strong></span>
+        <input type="range" id="startSlider" min="0" max="0" step="1" value="0">
+        <span id="durLabel">0:00</span>
+      </div>
+      <div class="adjust-row">
+        <span>🔊 Volume: <strong id="volLabel">100%</strong></span>
+        <input type="range" id="volSlider" min="10" max="100" step="5" value="100">
+      </div>
+    </div>
+
     <label class="p">📸 Photo<input type="file" id="up" accept="image/*"></label>
     <button class="prev" id="prevBtn">▶️ Listen</button>
     <label class="s">📁 Own MP3<input type="file" id="songUp" accept="audio/*"></label>
     <button class="make" id="dlBtn">⬇️ Download Video (15s)</button>
     <a id="dlLink" class="dl" style="display:none">✅ Tap to Save</a>
   </div>
-  <audio id="bgAudio" playsinline crossorigin="anonymous"></audio>
+  <audio id="bgAudio" playsinline preload="auto"></audio>
 
   <script>
-    const c = document.getElementById('c'), ctx = c.getContext('2d'), bar = document.getElementById('bar'), dlBtn = document.getElementById('dlBtn'), dlLink = document.getElementById('dlLink'), bgAudio = document.getElementById('bgAudio'), songSelect = document.getElementById('songSelect'), prevBtn = document.getElementById('prevBtn');
+    const c = document.getElementById('c'), ctx = c.getContext('2d'), bar = document.getElementById('bar');
+    const dlBtn = document.getElementById('dlBtn'), dlLink = document.getElementById('dlLink');
+    const bgAudio = document.getElementById('bgAudio'), songSelect = document.getElementById('songSelect'), prevBtn = document.getElementById('prevBtn');
     const tabGirls = document.getElementById('tabGirls'), tabBoys = document.getElementById('tabBoys');
-    const W = 720, H = 1280, CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$", GAP = 6;
+    const adjustBox = document.getElementById('adjustBox'), startSlider = document.getElementById('startSlider');
+    const startLabel = document.getElementById('startLabel'), durLabel = document.getElementById('durLabel');
+    const volSlider = document.getElementById('volSlider'), volLabel = document.getElementById('volLabel');
+
+    const W = 720, H = 1280;
+    const CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+    const GAP_X = 6, GAP_Y = 7;
     c.width = W; c.height = H;
 
-    const baseCanvas = document.createElement('canvas'), bctx = baseCanvas.getContext('2d');
+    const baseCanvas = document.createElement('canvas'), bctx = baseCanvas.getContext('2d', { willReadFrequently: true });
     baseCanvas.width = W; baseCanvas.height = H;
 
-    let pts = [], img = null, hasCustomSong = false, t0 = 0, rip = [], blink = 0, bStart = 0, activeStop = null, isCreating = false, currentMode = 'girls', sharedAC = null;
+    let pts = [], img = null, hasCustomSong = false, t0 = 0, rip = [], blink = 0, bStart = 0;
+    let activeStop = null, isCreating = false, currentMode = 'girls', sharedAC = null;
+    let mediaElementSrc = null, mediaGainNode = null, lastVideoUrl = null, lastSongUrl = null;
+    let detectedEyes = [], customStartSec = 0, customVolume = 1.0;
 
     const GIRLS_SONGS = [
-      { name: "🎵 1. Sahiba (Jasleen Royal & Stebin Ben)", tempo: 380, notes: [329.63, 392.00, 440.00, 493.88, 440.00, 392.00, 369.99, 329.63] },
-      { name: "🎵 2. Jo Tum Mere Ho (Anuv Jain)", tempo: 430, notes: [329.63, 369.99, 415.30, 493.88, 440.00, 415.30, 369.99, 329.63] },
-      { name: "🎵 3. Ishq (Faheem Abdullah)", tempo: 420, notes: [293.66, 349.23, 440.00, 392.00, 349.23, 329.63, 293.66, 261.63] },
-      { name: "🎵 4. Khoobsurat (Stree 2 - Vishal Mishra)", tempo: 370, notes: [261.63, 329.63, 392.00, 523.25, 493.88, 440.00, 392.00, 329.63] },
-      { name: "🎵 5. Sajni (Laapataa Ladies - Arijit Singh)", tempo: 390, notes: [329.63, 392.00, 440.00, 493.88, 440.00, 392.00, 369.99, 329.63] },
-      { name: "🎵 6. Dekhha Tenu (Mr. & Mrs. Mahi)", tempo: 400, notes: [293.66, 369.99, 440.00, 493.88, 440.00, 369.99, 329.63, 293.66] },
-      { name: "🎵 7. Soulmate (Badshah & Arijit Singh)", tempo: 360, notes: [261.63, 311.13, 392.00, 466.16, 415.30, 392.00, 349.23, 311.13] },
-      { name: "🎵 8. Tainu Khabar Nahi (Munjya)", tempo: 390, notes: [277.18, 329.63, 415.30, 493.88, 440.00, 415.30, 369.99, 329.63] },
-      { name: "🎵 9. Soni Soni (Ishq Vishk Rebound)", tempo: 350, notes: [329.63, 392.00, 493.88, 523.25, 493.88, 440.00, 392.00, 329.63] },
-      { name: "🎵 10. Tum Se (Teri Baaton Mein Aisa Uljha Jiya)", tempo: 410, notes: [293.66, 329.63, 369.99, 440.00, 493.88, 440.00, 369.99, 329.63] },
-      { name: "🎵 11. Mere Mehboob Mere Sanam (Bad Newz)", tempo: 380, notes: [349.23, 392.00, 440.00, 523.25, 466.16, 440.00, 392.00, 349.23] },
-      { name: "🎵 12. Husn (Anuv Jain)", tempo: 420, notes: [293.66, 369.99, 440.00, 369.99, 329.63, 293.66, 246.94, 293.66] },
-      { name: "🎵 13. Akhiyaan Gulaab (Mitraz)", tempo: 370, notes: [311.13, 392.00, 466.16, 523.25, 466.16, 392.00, 349.23, 311.13] },
-      { name: "🎵 14. Satranga (Arijit Singh)", tempo: 385, notes: [261.63, 329.63, 392.00, 523.25, 493.88, 440.00, 392.00, 329.63] },
-      { name: "🎵 15. Pehle Bhi Main (Vishal Mishra)", tempo: 410, notes: [246.94, 293.66, 369.99, 440.00, 493.88, 440.00, 369.99, 329.63] }
+      { name: "🎵 1. Sahiba (Lo-Fi Romantic)", bpm: 84, chords: [[220,261.63,329.63],[174.61,220,261.63],[130.81,164.81,196],[196,246.94,293.66]] },
+      { name: "🎵 2. Jo Tum Mere Ho (Acoustic)", bpm: 78, chords: [[196,246.94,293.66],[164.81,196,246.94],[130.81,164.81,196],[146.83,185,220]] },
+      { name: "🎵 3. Ishq (Sufi Piano)", bpm: 80, chords: [[146.83,174.61,220],[116.54,146.83,174.61],[130.81,164.81,196],[110,130.81,164.81]] },
+      { name: "🎵 4. Khoobsurat (Dreamy Pad)", bpm: 90, chords: [[261.63,329.63,392],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]] },
+      { name: "🎵 5. Sajni (Soft Melody)", bpm: 86, chords: [[164.81,196,246.94],[130.81,164.81,196],[196,246.94,293.66],[146.83,185,220]] },
+      { name: "🎵 6. Dekhha Tenu (Warm Keys)", bpm: 88, chords: [[146.83,185,220],[123.47,146.83,185],[196,246.94,293.66],[110,138.59,164.81]] },
+      { name: "🎵 7. Soulmate (Chill R&B)", bpm: 92, chords: [[130.81,155.56,196],[103.83,130.81,155.56],[116.54,146.83,174.61],[98,116.54,146.83]] },
+      { name: "🎵 8. Husn (Indie Guitar)", bpm: 82, chords: [[146.83,185,220],[110,138.59,164.81],[123.47,146.83,185],[98,123.47,146.83]] }
     ];
 
     const BOYS_SONGS = [
-      { name: "🔥 1. Aaya Sher (The Paradise - Nani & Anirudh)", tempo: 250, notes: [146.83, 164.81, 174.61, 220.00, 196.00, 174.61, 164.81, 146.83] },
-      { name: "🔥 2. Veezha Veera (O.M: Operation Mole - Dhanush)", tempo: 260, notes: [164.81, 196.00, 220.00, 246.94, 220.00, 196.00, 164.81, 146.83] },
-      { name: "🔥 3. Payal (Yo Yo Honey Singh & Paradox)", tempo: 270, notes: [196.00, 233.08, 261.63, 293.66, 261.63, 233.08, 196.00, 174.61] },
-      { name: "🔥 4. One Name (Jailer 2 - Rajinikanth & Anirudh)", tempo: 255, notes: [146.83, 146.83, 174.61, 196.00, 220.00, 196.00, 174.61, 130.81] },
-      { name: "🔥 5. Thalapathy Thandavam (Jana Nayagan - Vijay)", tempo: 250, notes: [130.81, 155.56, 174.61, 196.00, 174.61, 155.56, 130.81, 116.54] },
-      { name: "🔥 6. Ravana Tandavam (Yash - AR Rahman & Anirudh)", tempo: 245, notes: [138.59, 164.81, 185.00, 207.65, 185.00, 164.81, 138.59, 123.47] },
-      { name: "🔥 7. Kobali (Ranabaali - Vijay Deverakonda)", tempo: 260, notes: [146.83, 146.83, 196.00, 220.00, 196.00, 174.61, 146.83, 130.81] },
-      { name: "🔥 8. Kissik (Pushpa 2 - Allu Arjun & DSP)", tempo: 255, notes: [220.00, 261.63, 293.66, 261.63, 220.00, 196.00, 220.00, 329.63] },
-      { name: "🔥 9. Fear Song (Devara - Jr NTR & Anirudh)", tempo: 250, notes: [146.83, 146.83, 174.61, 196.00, 174.61, 146.83, 130.81, 146.83] },
-      { name: "🔥 10. Red Sea (Devara - Anirudh Elevation)", tempo: 245, notes: [130.81, 155.56, 174.61, 196.00, 174.61, 155.56, 130.81, 116.54] },
-      { name: "🔥 11. Wavy (Karan Aujla)", tempo: 285, notes: [196.00, 233.08, 261.63, 293.66, 261.63, 233.08, 196.00, 174.61] },
-      { name: "🔥 12. Russian Bandana (Dhanda Nyoliwala)", tempo: 275, notes: [164.81, 196.00, 220.00, 246.94, 220.00, 196.00, 164.81, 146.83] },
-      { name: "🔥 13. Winning Speech (Karan Aujla)", tempo: 295, notes: [174.61, 207.65, 233.08, 261.63, 233.08, 207.65, 174.61, 155.56] },
-      { name: "🔥 14. Big Dawgs (Hanumankind)", tempo: 265, notes: [146.83, 146.83, 174.61, 196.00, 174.61, 146.83, 130.81, 146.83] },
-      { name: "🔥 15. Bhairava Anthem (Kalki 2898 AD - Prabhas)", tempo: 265, notes: [196.00, 233.08, 261.63, 293.66, 261.63, 233.08, 196.00, 174.61] }
+      { name: "🔥 1. Aaya Sher (Mass Bass)", bpm: 105, chords: [[73.42,110,146.83],[77.78,116.54,155.56],[65.41,98,130.81],[73.42,110,146.83]] },
+      { name: "🔥 2. Fear Song (Devara Elevation)", bpm: 110, chords: [[65.41,98,130.81],[69.30,103.83,138.59],[58.27,87.31,116.54],[65.41,98,130.81]] },
+      { name: "🔥 3. Payal (Trap Beat)", bpm: 102, chords: [[98,116.54,146.83],[77.78,116.54,155.56],[87.31,130.81,174.61],[73.42,110,146.83]] },
+      { name: "🔥 4. Wavy (Punjabi Drill)", bpm: 98, chords: [[82.41,123.47,164.81],[65.41,98,130.81],[73.42,110,146.83],[61.74,92.50,123.47]] },
+      { name: "🔥 5. Big Dawgs (Heavy 808)", bpm: 108, chords: [[73.42,110,146.83],[65.41,98,130.81],[87.31,130.81,174.61],[73.42,110,146.83]] },
+      { name: "🔥 6. Bhairava Anthem (Epic Synth)", bpm: 104, chords: [[87.31,130.81,174.61],[77.78,116.54,155.56],[65.41,98,130.81],[73.42,110,146.83]] },
+      { name: "🔥 7. Russian Bandana (Haryanvi Bass)", bpm: 100, chords: [[82.41,98,123.47],[73.42,110,146.83],[65.41,98,130.81],[82.41,123.47,164.81]] },
+      { name: "🔥 8. Kissik (Dance Beat)", bpm: 112, chords: [[110,130.81,164.81],[87.31,130.81,174.61],[98,146.83,196],[82.41,123.47,164.81]] }
     ];
+
+    function fmtTime(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
 
     function getAudioCtx() {
       if (!sharedAC || sharedAC.state === 'closed') {
@@ -94,11 +116,25 @@
       return sharedAC;
     }
 
+    // Ensure custom MP3 routes cleanly through WebAudio for both live speakers and video recording
+    function setupCustomAudioGraph() {
+      const ac = getAudioCtx();
+      if (!mediaElementSrc) {
+        mediaElementSrc = ac.createMediaElementSource(bgAudio);
+        mediaGainNode = ac.createGain();
+        mediaGainNode.gain.value = customVolume;
+        mediaElementSrc.connect(mediaGainNode);
+        mediaGainNode.connect(ac.destination);
+      }
+      return { ac, node: mediaGainNode };
+    }
+
     function populateSongs(mode) {
       currentMode = mode;
       const list = mode === 'girls' ? GIRLS_SONGS : BOYS_SONGS;
       songSelect.innerHTML = list.map((s, idx) => `<option value="${idx}">${s.name}</option>`).join('');
       hasCustomSong = false;
+      adjustBox.classList.remove('show');
       dlLink.style.display = 'none';
       stopCurrentAudio();
     }
@@ -112,34 +148,83 @@
       const song = list[index] || list[0];
       const isBoys = currentMode === 'boys';
       const ac = getAudioCtx();
+
+      const master = ac.createGain();
+      master.gain.value = 0.55;
+      const filter = ac.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = isBoys ? 1400 : 1100;
+
+      master.connect(filter);
+      filter.connect(ac.destination);
+      if (dest) filter.connect(dest);
+
+      const stepMs = (60 / song.bpm / 2) * 1000;
       let step = 0;
+
+      const triggerKick = (t) => {
+        const osc = ac.createOscillator(), g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isBoys ? 130 : 95, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.14);
+        g.gain.setValueAtTime(isBoys ? 0.65 : 0.35, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        osc.connect(g); g.connect(master);
+        osc.start(t); osc.stop(t + 0.24);
+      };
+
+      const triggerHat = (t) => {
+        const bufferSize = ac.sampleRate * 0.04;
+        const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        const noise = ac.createBufferSource();
+        noise.buffer = buffer;
+        const hp = ac.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 6000;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(isBoys ? 0.12 : 0.06, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+        noise.connect(hp); hp.connect(g); g.connect(master);
+        noise.start(t);
+      };
+
+      const triggerChord = (freqs, t, dur) => {
+        freqs.forEach((f, idx) => {
+          const osc = ac.createOscillator(), g = ac.createGain();
+          osc.type = isBoys ? (idx === 0 ? 'triangle' : 'sine') : 'sine';
+          osc.frequency.setValueAtTime(f * (isBoys ? 1 : 2), t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(isBoys ? 0.16 : 0.14, t + 0.06);
+          g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(g); g.connect(master);
+          osc.start(t); osc.stop(t + dur + 0.02);
+        });
+      };
 
       const playStep = () => {
         if (ac.state === 'suspended') ac.resume();
-        const freq = song.notes[step % song.notes.length];
-        const osc1 = ac.createOscillator(), osc2 = ac.createOscillator(), gain = ac.createGain();
-        osc1.type = isBoys ? 'sawtooth' : 'triangle';
-        osc2.type = isBoys ? 'square' : 'sine';
-        osc1.frequency.value = freq;
-        osc2.frequency.value = freq * 2;
+        const t = ac.currentTime;
+        const barStep = step % 8;
+        const chordIdx = Math.floor(step / 8) % song.chords.length;
 
-        // Higher frequencies + 0.25 gain so phone speakers play loud and clear
-        gain.gain.setValueAtTime(0.001, ac.currentTime);
-        gain.gain.linearRampToValueAtTime(0.25, ac.currentTime + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + (song.tempo / 1000) * 1.6);
-
-        osc1.connect(gain); osc2.connect(gain);
-        gain.connect(ac.destination);
-        if (dest) gain.connect(dest);
-
-        osc1.start(); osc2.start();
-        osc1.stop(ac.currentTime + 0.85); osc2.stop(ac.currentTime + 0.85);
+        if (barStep === 0) triggerChord(song.chords[chordIdx], t, (stepMs * 7.5) / 1000);
+        if (barStep === 3 || barStep === 6) {
+          const note = song.chords[chordIdx][barStep % 3] * (isBoys ? 2 : 4);
+          triggerChord([note], t, (stepMs * 1.8) / 1000);
+        }
+        if (barStep === 0 || (isBoys && barStep === 3) || barStep === 4) triggerKick(t);
+        if (barStep % 2 === 1) triggerHat(t);
         step++;
       };
 
       playStep();
-      const timer = setInterval(playStep, song.tempo);
-      return () => clearInterval(timer);
+      const timer = setInterval(playStep, stepMs);
+      return () => {
+        clearInterval(timer);
+        try { master.disconnect(); } catch (_) {}
+      };
     }
 
     function stopCurrentAudio() {
@@ -147,45 +232,128 @@
       prevBtn.textContent = "▶️ Listen";
     }
 
-    songSelect.onchange = () => { hasCustomSong = false; dlLink.style.display = 'none'; stopCurrentAudio(); };
+    // Slider controls for adjusting custom song start point & volume
+    startSlider.oninput = () => {
+      customStartSec = parseFloat(startSlider.value) || 0;
+      startLabel.textContent = fmtTime(customStartSec);
+      if (hasCustomSong && !bgAudio.paused) {
+        bgAudio.currentTime = customStartSec;
+      }
+    };
+
+    volSlider.oninput = () => {
+      customVolume = (parseFloat(volSlider.value) || 100) / 100;
+      volLabel.textContent = `${Math.round(customVolume * 100)}%`;
+      bgAudio.volume = 1.0;
+      if (mediaGainNode) mediaGainNode.gain.value = customVolume;
+    };
+
+    songSelect.onchange = () => {
+      hasCustomSong = false;
+      adjustBox.classList.remove('show');
+      dlLink.style.display = 'none';
+      stopCurrentAudio();
+    };
 
     prevBtn.onclick = () => {
       if (activeStop) return stopCurrentAudio();
       prevBtn.textContent = "⏹️ Stop";
+
       if (hasCustomSong) {
-        bgAudio.currentTime = 0;
-        bgAudio.play();
-        activeStop = () => bgAudio.pause();
+        setupCustomAudioGraph();
+        bgAudio.volume = 1.0;
+        bgAudio.currentTime = customStartSec;
+        bgAudio.play().catch(() => {});
+        activeStop = () => { bgAudio.pause(); };
       } else {
         activeStop = playSelectedSong(parseInt(songSelect.value), null);
       }
     };
 
+    function detectEyesFromCanvas(d) {
+      const getLum = (x, y) => {
+        const i = (Math.floor(y) * W + Math.floor(x)) * 4;
+        return 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+      };
+      const getRgb = (x, y) => {
+        const i = (Math.floor(y) * W + Math.floor(x)) * 4;
+        return [d[i], d[i+1], d[i+2]];
+      };
+
+      const findDarkPupil = (xStart, xEnd, yStart, yEnd) => {
+        let bestX = (xStart + xEnd) / 2, bestY = (yStart + yEnd) / 2, maxContrast = -999;
+        for (let y = yStart; y <= yEnd; y += 6) {
+          for (let x = xStart; x <= xEnd; x += 6) {
+            const centerLum = getLum(x, y);
+            const surroundLum = (getLum(x - 18, y) + getLum(x + 18, y) + getLum(x, y - 16) + getLum(x, y + 16)) / 4;
+            const contrast = surroundLum - centerLum;
+            if (contrast > maxContrast && surroundLum > 65) {
+              maxContrast = contrast;
+              bestX = x; bestY = y;
+            }
+          }
+        }
+        const skin = getRgb(bestX, Math.max(20, bestY - 22));
+        const r = Math.min(255, Math.max(110, skin[0] * 0.95));
+        const g = Math.min(230, Math.max(75, skin[1] * 0.92));
+        const b = Math.min(200, Math.max(60, skin[2] * 0.90));
+        return {
+          x: bestX, y: bestY, rx: 42, ry: 16,
+          lidCol: `rgb(${r|0},${g|0},${b|0})`,
+          lashCol: `rgb(${(r*0.28)|0},${(g*0.22)|0},${(b*0.20)|0})`
+        };
+      };
+
+      return [
+        findDarkPupil(W * 0.24, W * 0.46, H * 0.24, H * 0.50),
+        findDarkPupil(W * 0.52, W * 0.76, H * 0.24, H * 0.50)
+      ];
+    }
+
     function build(image) {
       pts = [];
-      bctx.fillStyle = '#050507';
+      bctx.fillStyle = '#040406';
       bctx.fillRect(0, 0, W, H);
-      const s = Math.min(W / image.width, H / image.height);
-      const dx = (W - image.width * s) / 2, dy = (H - image.height * s) / 2;
-      bctx.drawImage(image, dx, dy, image.width * s, image.height * s);
+
+      const s = Math.max(W / image.width, H / image.height);
+      const drawW = image.width * s, drawH = image.height * s;
+      const dx = (W - drawW) / 2, dy = (H - drawH) / 2;
+      bctx.drawImage(image, dx, dy, drawW, drawH);
+
       const d = bctx.getImageData(0, 0, W, H).data;
+      detectedEyes = detectEyesFromCanvas(d);
+      const cx = W * 0.5, cy = H * 0.42;
 
-      for (let y = 0; y < H; y += GAP) {
-        for (let x = 0; x < W; x += GAP) {
+      for (let y = 0; y < H; y += GAP_Y) {
+        for (let x = 0; x < W; x += GAP_X) {
           const i = (y * W + x) * 4;
-          let r = Math.min(255, Math.pow(d[i] / 255, 0.75) * 275);
-          let g = Math.min(255, Math.pow(d[i+1] / 255, 0.75) * 275);
-          let b = Math.min(255, Math.pow(d[i+2] / 255, 0.75) * 275);
-          const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
-          if (lum < 0.04) continue;
+          let r = Math.min(255, Math.pow(d[i] / 255, 0.82) * 270);
+          let g = Math.min(255, Math.pow(d[i+1] / 255, 0.82) * 270);
+          let b = Math.min(255, Math.pow(d[i+2] / 255, 0.82) * 270);
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
-          const a = Math.random() * Math.PI * 2, dist = 70 + Math.random() * 180;
+          const isBg = lum < 0.06;
+          const charIdx = isBg
+            ? (Math.random() < 0.35 ? 1 : 0)
+            : Math.min(CHARS.length - 1, Math.max(2, Math.floor(lum * (CHARS.length - 1))));
+
+          if (charIdx === 0) continue;
+
+          const ang = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.9;
+          const distFromCenter = Math.hypot(x - cx, y - cy);
+          const scatter = isBg ? 15 : (40 + Math.random() * 140);
+          const edgeRatio = Math.min(1, distFromCenter / (W * 0.65));
+          const swayAmp = (!isBg && edgeRatio > 0.45 && y > H * 0.2) ? (edgeRatio * 2.4) : 0;
+
           pts.push({
-            x: x + Math.cos(a) * dist, y: y + Math.sin(a) * dist,
+            x: isBg ? x : cx + Math.cos(ang) * (distFromCenter * 0.25 + scatter),
+            y: isBg ? y : cy + Math.sin(ang) * (distFromCenter * 0.25 + scatter),
             bx: x, by: y, vx: 0, vy: 0,
-            ch: CHARS[Math.min(CHARS.length - 1, Math.floor(lum * (CHARS.length - 1)))],
-            col: `rgb(${r|0},${g|0},${b|0})`,
-            delay: Math.hypot(x - W/2, y - H*0.42) * 0.22
+            ch: CHARS[charIdx],
+            col: isBg ? 'rgb(38,42,50)' : `rgb(${r|0},${g|0},${b|0})`,
+            delay: isBg ? 0 : distFromCenter * 0.65,
+            swayAmp,
+            phase: (y * 0.03) + (x * 0.02)
           });
         }
       }
@@ -193,25 +361,49 @@
     }
 
     document.getElementById('up').onchange = (e) => {
+      if (!e.target.files[0]) return;
       dlLink.style.display = 'none';
       const r = new FileReader();
-      r.onload = (ev) => { img = new Image(); img.onload = () => build(img); img.src = ev.target.result; };
+      r.onload = (ev) => {
+        img = new Image();
+        img.onload = () => {
+          build(img);
+          setTimeout(() => bStart = performance.now(), 2200);
+        };
+        img.src = ev.target.result;
+      };
       r.readAsDataURL(e.target.files[0]);
     };
 
     document.getElementById('songUp').onchange = (e) => {
-      if (e.target.files[0]) {
-        stopCurrentAudio();
-        dlLink.style.display = 'none';
-        bgAudio.src = URL.createObjectURL(e.target.files[0]);
-        hasCustomSong = true;
-        alert("Aapka MP3 song select ho gaya! Ab Download Video par tap karein.");
-      }
+      const file = e.target.files[0];
+      if (!file) return;
+      stopCurrentAudio();
+      dlLink.style.display = 'none';
+      if (lastSongUrl) URL.revokeObjectURL(lastSongUrl);
+      lastSongUrl = URL.createObjectURL(file);
+      bgAudio.src = lastSongUrl;
+      bgAudio.volume = 1.0;
+      hasCustomSong = true;
+
+      bgAudio.onloadedmetadata = () => {
+        const maxStart = Math.max(0, Math.floor(bgAudio.duration - 15));
+        startSlider.max = maxStart;
+        startSlider.value = 0;
+        customStartSec = 0;
+        startLabel.textContent = "0:00";
+        durLabel.textContent = fmtTime(bgAudio.duration);
+        adjustBox.classList.add('show');
+      };
     };
 
     c.onclick = (e) => {
       const rect = c.getBoundingClientRect();
-      rip.push({ x: ((e.clientX - rect.left) / rect.width) * W, y: ((e.clientY - rect.top) / rect.height) * H, r: 0 });
+      rip.push({
+        x: ((e.clientX - rect.left) / rect.width) * W,
+        y: ((e.clientY - rect.top) / rect.height) * H,
+        r: 0
+      });
     };
 
     dlBtn.onclick = () => {
@@ -227,20 +419,30 @@
       let stopMusic = () => {};
 
       if (hasCustomSong) {
-        bgAudio.currentTime = 0;
-        const src = ac.createMediaElementSource(bgAudio);
-        src.connect(ac.destination);
-        src.connect(dest);
-        bgAudio.play();
-        stopMusic = () => bgAudio.pause();
+        const { node } = setupCustomAudioGraph();
+        node.connect(dest);
+        bgAudio.volume = 1.0;
+        bgAudio.currentTime = customStartSec;
+        bgAudio.play().catch(() => {});
+        stopMusic = () => {
+          bgAudio.pause();
+          try { node.disconnect(dest); } catch (_) {}
+        };
       } else {
         stopMusic = playSelectedSong(parseInt(songSelect.value), dest);
       }
 
       const stream = new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-      const mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
-      const ext = mime === 'video/mp4' ? 'mp4' : 'webm';
-      const rec = new MediaRecorder(stream, { mimeType: mime }), chunks = [];
+      const candidates = [
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm'
+      ];
+      const mime = candidates.find(t => MediaRecorder.isTypeSupported(t)) || '';
+      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+      const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const chunks = [];
 
       rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       rec.onstop = () => {
@@ -248,64 +450,91 @@
         isCreating = false;
         bar.classList.remove('hide');
 
-        const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
-        dlLink.href = url;
+        if (lastVideoUrl) URL.revokeObjectURL(lastVideoUrl);
+        lastVideoUrl = URL.createObjectURL(new Blob(chunks, { type: mime || 'video/webm' }));
+        dlLink.href = lastVideoUrl;
         dlLink.download = `ascii-${currentMode}-15s.${ext}`;
         dlLink.style.display = 'inline-block';
         dlLink.click();
       };
 
       rec.start();
-      setTimeout(() => bStart = performance.now(), 2500);
-      setTimeout(() => rip.push({ x: W/2, y: H*0.45, r: 0 }), 4800);
-      setTimeout(() => bStart = performance.now(), 7200);
-      setTimeout(() => rip.push({ x: W*0.42, y: H*0.38, r: 0 }), 9800);
-      setTimeout(() => bStart = performance.now(), 12200);
+      setTimeout(() => bStart = performance.now(), 3200);
+      setTimeout(() => bStart = performance.now(), 6800);
+      setTimeout(() => rip.push({ x: W * 0.52, y: H * 0.56, r: 0 }), 9500);
+      setTimeout(() => bStart = performance.now(), 12400);
       setTimeout(() => rec.stop(), 15000);
     };
 
     function loop(now) {
-      ctx.fillStyle = '#050507';
+      ctx.fillStyle = '#040406';
       ctx.fillRect(0, 0, W, H);
 
-      // Soft HD photo underlay after settle so face looks super clear & detailed
-      if (img) {
-        const alpha = Math.min(0.45, Math.max(0, (now - t0 - 300) / 800) * 0.45);
-        if (alpha > 0) {
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.drawImage(baseCanvas, 0, 0);
-          ctx.restore();
-        }
+      ctx.font = `bold ${GAP_Y}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let idx = rip.length - 1; idx >= 0; idx--) {
+        rip[idx].r += 11;
+        if (rip[idx].r > 360) rip.splice(idx, 1);
       }
 
-      ctx.font = `bold ${GAP + 1}px monospace`;
-      ctx.textAlign = 'center';
-
-      rip.forEach((p, idx) => { p.r += 16; if (p.r > 400) rip.splice(idx, 1); });
-      blink = (now - bStart < 200) ? Math.sin(((now - bStart) / 200) * Math.PI) : 0;
+      blink = (now - bStart < 240) ? Math.sin(((now - bStart) / 240) * Math.PI) : 0;
+      const tSec = now * 0.0022;
 
       for (const p of pts) {
         if (now - t0 < p.delay) continue;
-        p.vx += (p.bx - p.x) * 0.45;
-        p.vy += (p.by - p.y) * 0.45;
+
+        const swayX = p.swayAmp ? Math.sin(tSec + p.phase) * p.swayAmp : 0;
+        const targetX = p.bx + swayX;
+        const targetY = p.by;
+
+        p.vx += (targetX - p.x) * 0.24;
+        p.vy += (targetY - p.y) * 0.24;
 
         for (const r of rip) {
           const dx = p.x - r.x, dy = p.y - r.y, dist = Math.hypot(dx, dy);
-          if (Math.abs(dist - r.r) < 28 && dist > 1) { p.vx += (dx/dist)*6; p.vy += (dy/dist)*6; }
+          const diff = dist - r.r;
+          if (Math.abs(diff) < 34 && dist > 1) {
+            const wave = Math.cos((diff / 34) * (Math.PI / 2)) * 5.5;
+            p.vx += (dx / dist) * wave;
+            p.vy += (dy / dist) * wave;
+          }
         }
-        p.vx *= 0.52; p.vy *= 0.52; p.x += p.vx; p.y += p.vy;
 
-        const inEye = blink > 0.1 && [0.395, 0.605].some(ex =>
-          Math.hypot((p.bx - W*ex)/(W*0.055), (p.by - H*0.342)/(H*0.022*blink)) <= 1
-        );
-        ctx.fillStyle = inEye ? '#eab396' : p.col;
-        ctx.fillText(inEye ? '=' : p.ch, p.x, p.y);
+        p.vx *= 0.62;
+        p.vy *= 0.62;
+        p.x += p.vx;
+        p.y += p.vy;
+
+        let charToDraw = p.ch;
+        let colorToDraw = p.col;
+
+        if (blink > 0.08 && detectedEyes.length) {
+          for (const eye of detectedEyes) {
+            const nx = (p.bx - eye.x) / eye.rx;
+            const ny = (p.by - eye.y) / (eye.ry * blink);
+            if (nx * nx + ny * ny <= 1) {
+              const lashCurve = 0.35 - 0.25 * (nx * nx);
+              if (Math.abs(ny - lashCurve) < 0.28) {
+                charToDraw = '_';
+                colorToDraw = eye.lashCol;
+              } else {
+                charToDraw = ':';
+                colorToDraw = eye.lidCol;
+              }
+              break;
+            }
+          }
+        }
+
+        ctx.fillStyle = colorToDraw;
+        ctx.fillText(charToDraw, p.x, p.y);
       }
+
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
   </script>
 </body>
-  </html>
-  
+</html>
